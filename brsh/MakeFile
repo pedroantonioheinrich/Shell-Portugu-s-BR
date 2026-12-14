@@ -1,0 +1,2 @@
+# Compatibilidade com comandos antigos que ainda usam `make -f MakeFile`.
+include Makefile
