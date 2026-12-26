@@ -15,18 +15,48 @@ output=$(printf '%s\n' \
     'IR-PARA /tmp' \
     'MOSTRAR-DIR' \
     'PRINTAR-DIR' \
+    'IR-PARA -' \
+    'MOSTRAR-DIR' \
     'SAIR' | "$shell" 2>&1)
 
 # Verifica que aspas agrupam palavras em um argumento e que argv cresce para
 # comandos com mais argumentos que a capacidade inicial do lexer.
 printf '%s\n' "$output" | grep -F 'texto com espaços' >/dev/null
 printf '%s\n' "$output" | grep -F 'um dois tres quatro cinco seis sete oito nove' >/dev/null
-printf '%s\n' "$output" | grep -F 'IR-PARA <DIRETÓRIO>' >/dev/null
+printf '%s\n' "$output" | grep -F 'IR-PARA [DIRETÓRIO|-]' >/dev/null
 
 # Os dois aliases devem imprimir /tmp depois de IR-PARA; o arquivo deve ser lido.
 printf '%s\n' "$output" | grep -F 'DIRETÓRIO ATUAL: /tmp' >/dev/null
 test "$(printf '%s\n' "$output" | grep -cF 'DIRETÓRIO ATUAL: /tmp')" -eq 2
+printf '%s\n' "$output" | grep -F "DIRETÓRIO ATUAL: $(pwd)" >/dev/null
 printf '%s\n' "$output" | grep -F '# brsh' >/dev/null
+
+# Variáveis definidas no shell devem estar disponíveis ao próximo processo filho.
+environment_output=$(printf '%s\n' 'VARIAVEIS BRSH_TESTE=ok' 'printenv BRSH_TESTE' 'SAIR' | "$shell" 2>&1)
+printf '%s\n' "$environment_output" | grep -Fx 'ok' >/dev/null
+
+# P1: sequências, condicionais, pipelines, redirecionamentos e expansões.
+p1_output=$(printf '%s\n' \
+    'IMPRIMIR inicio; IMPRIMIR fim' \
+    'COMANDO-INEXISTENTE-P1 && IMPRIMIR nao-executar' \
+    'COMANDO-INEXISTENTE-P1 || IMPRIMIR executar-fallback' \
+    'IMPRIMIR entrada | IMPRIMIR saida-pipeline' \
+    'VARIAVEIS P1_X=valor' \
+    'IMPRIMIR "$P1_X" "${P1_X}"' \
+    'IMPRIMIR ~' \
+    'IMPRIMIR *.md' \
+    'IMPRIMIR arquivo-p1 > /tmp/brsh-p1-output' \
+    'LER-ARQUIVO /tmp/brsh-p1-output' \
+    'SAIR 0' | "$shell" 2>&1)
+printf '%s\n' "$p1_output" | grep -F 'inicio' >/dev/null
+printf '%s\n' "$p1_output" | grep -F 'fim' >/dev/null
+printf '%s\n' "$p1_output" | grep -F 'executar-fallback' >/dev/null
+printf '%s\n' "$p1_output" | grep -F 'saida-pipeline' >/dev/null
+printf '%s\n' "$p1_output" | grep -F 'valor valor' >/dev/null
+printf '%s\n' "$p1_output" | grep -F '/home/' >/dev/null
+printf '%s\n' "$p1_output" | grep -F 'MANUAL.md' >/dev/null
+printf '%s\n' "$p1_output" | grep -F 'arquivo-p1' >/dev/null
+rm -f /tmp/brsh-p1-output
 
 # Confirma que SAIR imprime a mensagem de encerramento.
 printf '%s\n' "$output" | grep -F 'SAINDO... ATÉ LOGO!' >/dev/null
@@ -34,6 +64,22 @@ printf '%s\n' "$output" | grep -F 'SAINDO... ATÉ LOGO!' >/dev/null
 # Uma linha final sem '\n' ainda precisa ser executada antes de EOF encerrar o shell.
 eof_output=$(printf 'IMPRIMIR final-sem-quebra' | "$shell" 2>&1)
 printf '%s\n' "$eof_output" | grep -F 'final-sem-quebra' >/dev/null
+
+# AJUDA detalhada cobre built-ins e a listagem geral inclui executáveis do PATH.
+help_output=$(printf '%s\n' 'AJUDA IR-PARA' 'AJUDA' 'SAIR' | "$shell" 2>&1)
+printf '%s\n' "$help_output" | grep -F 'USO: IR-PARA [DIRETÓRIO|-]' >/dev/null
+printf '%s\n' "$help_output" | grep -F 'COMANDOS EMBUTIDOS:' >/dev/null
+printf '%s\n' "$help_output" | grep -F 'COMANDOS EXTERNOS ENCONTRADOS NO PATH:' >/dev/null
+printf '%s\n' "$help_output" | grep -F 'APELIDOS EM PORTUGUÊS PARA PROGRAMAS EXTERNOS:' >/dev/null
+
+# Apelidos externos em português aceitam opções escritas em caixa alta.
+aliases_output=$(printf '%s\n' \
+    'LISTAR-DIRETORIO -A /tmp' \
+    'FILTRAR --IGNORE-CASE root /etc/passwd' \
+    'IMPRIMIR-TEXTO ola-em-portugues' \
+    'SAIR' | "$shell" 2>&1)
+printf '%s\n' "$aliases_output" | grep -F 'ola-em-portugues' >/dev/null
+printf '%s\n' "$aliases_output" | grep -F 'root:x:0:0:' >/dev/null
 
 # Em entrada não interativa, stdout contém apenas a saída solicitada pelo comando.
 no_prompt_output=$(printf '%s\n' 'IMPRIMIR sem-prompt' | "$shell")

@@ -17,6 +17,19 @@
 #include <string.h>
 #include <unistd.h>
 
+static int brsh_argument_count;
+static char **brsh_arguments;
+
+static const char *brsh_positional_argument(size_t index) {
+    if (index == 0) {
+        return brsh_argument_count > 0 ? brsh_arguments[0] : "brsh";
+    }
+    if (brsh_argument_count > (int)index) {
+        return brsh_arguments[index];
+    }
+    return "";
+}
+
 static size_t brsh_text_columns(const char *text) {
     size_t columns = 0;
     for (const unsigned char *cursor = (const unsigned char *)text;
@@ -52,102 +65,128 @@ static size_t brsh_print_prompt(void) {
     }
 }
 
-// Expande somente "$?" fora de aspas simples, preservando a linha para o lexer.
-static int brsh_expand_last_status(char **line, int last_status) {
-    size_t length = strlen(*line);
-    size_t substitutions = 0;
+// Expande parâmetros fora de aspas simples, preservando aspas para o lexer.
+static int brsh_expand_parameters(char **line, int last_status) {
+    size_t input_length = strlen(*line);
+    size_t capacity = input_length + 64;
+    char *output = malloc(capacity);
+    if (output == NULL) {
+        return -1;
+    }
+    size_t output_length = 0;
     char quote = '\0';
 
-    for (size_t i = 0; i < length; i++) {
+    for (size_t i = 0; i < input_length; i++) {
         char character = (*line)[i];
-
         if (quote == '\'') {
+            output[output_length++] = character;
             if (character == '\'') {
                 quote = '\0';
             }
-        } else if (character == '\\' && i + 1 < length) {
-            i++;
-        } else if (quote == '"' && character == '$' &&
-                   i + 1 < length && (*line)[i + 1] == '?') {
-            substitutions++;
-            i++;
-        } else if (quote != '\0') {
-            if (character == quote) {
-                quote = '\0';
-            }
-        } else if (character == '\'' || character == '"') {
-            quote = character;
-        } else if (character == '$' && i + 1 < length && (*line)[i + 1] == '?') {
-            substitutions++;
-            i++;
+            continue;
         }
-    }
-
-    if (substitutions == 0) {
-        return 0;
-    }
-
-    if (length == SIZE_MAX || substitutions > SIZE_MAX - length - 1) {
-        errno = ENOMEM;
-        return -1;
-    }
-
-    char *expanded = malloc(length + substitutions + 1);
-    if (expanded == NULL) {
-        return -1;
-    }
-
-    char status_text[4];
-    int status_length = snprintf(status_text, sizeof(status_text), "%d", last_status);
-    if (status_length < 0 || (size_t)status_length >= sizeof(status_text)) {
-        free(expanded);
-        errno = EOVERFLOW;
-        return -1;
-    }
-
-    size_t output = 0;
-    quote = '\0';
-    for (size_t i = 0; i < length; i++) {
-        char character = (*line)[i];
-
-        if (quote == '\'') {
-            if (character == '\'') {
+        if (character == '\\' && i + 1 < input_length) {
+            output[output_length++] = character;
+            output[output_length++] = (*line)[++i];
+            continue;
+        }
+        if (character == '\'' || character == '"') {
+            if (quote == character) {
                 quote = '\0';
+            } else if (quote == '\0') {
+                quote = character;
             }
-            expanded[output++] = character;
-        } else if (character == '\\' && i + 1 < length) {
-            expanded[output++] = character;
-            expanded[output++] = (*line)[++i];
-        } else if (quote == '"' && character == '$' &&
-                   i + 1 < length && (*line)[i + 1] == '?') {
-            memcpy(expanded + output, status_text, (size_t)status_length);
-            output += (size_t)status_length;
-            i++;
-        } else if (quote != '\0') {
-            if (character == quote) {
-                quote = '\0';
+            output[output_length++] = character;
+            continue;
+        }
+        if (character != '$' || i + 1 >= input_length) {
+            output[output_length++] = character;
+            continue;
+        }
+
+        const char *value = NULL;
+        char temporary[32];
+        size_t consumed = 0;
+        char name[256];
+        if ((*line)[i + 1] == '{') {
+            size_t end = i + 2;
+            while (end < input_length && (*line)[end] != '}') {
+                end++;
             }
-            expanded[output++] = character;
-        } else if (character == '\'' || character == '"') {
-            quote = character;
-            expanded[output++] = character;
-        } else if (character == '$' && i + 1 < length && (*line)[i + 1] == '?') {
-            memcpy(expanded + output, status_text, (size_t)status_length);
-            output += (size_t)status_length;
-            i++;
+            if (end >= input_length) {
+                free(output);
+                errno = EINVAL;
+                return -1;
+            }
+            size_t name_length = end - i - 2;
+            if (name_length >= sizeof(name)) {
+                free(output);
+                errno = ENAMETOOLONG;
+                return -1;
+            }
+            memcpy(name, *line + i + 2, name_length);
+            name[name_length] = '\0';
+            value = getenv(name);
+            consumed = name_length + 3;
+        } else if ((*line)[i + 1] == '?') {
+            snprintf(temporary, sizeof(temporary), "%d", last_status);
+            value = temporary;
+            consumed = 2;
+        } else if ((*line)[i + 1] == '$') {
+            snprintf(temporary, sizeof(temporary), "%ld", (long)getpid());
+            value = temporary;
+            consumed = 2;
+        } else if (isdigit((unsigned char)(*line)[i + 1])) {
+            value = brsh_positional_argument((size_t)((*line)[i + 1] - '0'));
+            consumed = 2;
         } else {
-            expanded[output++] = character;
+            size_t end = i + 1;
+            while (end < input_length &&
+                   (isalnum((unsigned char)(*line)[end]) ||
+                    (*line)[end] == '_')) {
+                end++;
+            }
+            size_t name_length = end - i - 1;
+            if (name_length >= sizeof(name)) {
+                free(output);
+                errno = ENAMETOOLONG;
+                return -1;
+            }
+            memcpy(name, *line + i + 1, name_length);
+            name[name_length] = '\0';
+            value = getenv(name);
+            consumed = name_length + 1;
         }
-    }
 
-    expanded[output] = '\0';
+        if (value == NULL) {
+            value = "";
+        }
+        size_t value_length = strlen(value);
+        if (output_length + value_length + 2 > capacity) {
+            while (capacity < output_length + value_length + 2) {
+                capacity *= 2;
+            }
+            char *grown = realloc(output, capacity);
+            if (grown == NULL) {
+                free(output);
+                return -1;
+            }
+            output = grown;
+        }
+        memcpy(output + output_length, value, value_length);
+        output_length += value_length;
+        i += consumed - 1;
+    }
+    output[output_length] = '\0';
     free(*line);
-    *line = expanded;
+    *line = output;
     return 0;
 }
 
 // Executa linhas interativas ou scripts sem prompt, preservando o status final.
-int brsh_run(void) {
+int brsh_run(int argc, char **argv) {
+    brsh_argument_count = argc;
+    brsh_arguments = argv;
     bool interactive = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
     if (interactive && brsh_setup_signals() == -1) {
         brsh_report_error("NÃO FOI POSSÍVEL CONFIGURAR OS SINAIS DO SHELL", NULL);
@@ -177,20 +216,21 @@ int brsh_run(void) {
             return EXIT_FAILURE;
         }
 
-        if (brsh_expand_last_status(&line, last_status) == -1) {
+        if (brsh_expand_parameters(&line, last_status) == -1) {
             brsh_report_error("NÃO FOI POSSÍVEL EXPANDIR O CÓDIGO DO ÚLTIMO COMANDO",
                               NULL);
             free(line);
             return EXIT_FAILURE;
         }
 
-        brsh_command command;
-        int parse_result = brsh_parse_line(line, &command);
+        brsh_command_line command_line;
+        int parse_result = brsh_parse_line(line, &command_line);
 
         if (parse_result == BRSH_PARSE_COMMAND) {
             bool should_exit = false;
-            last_status = brsh_execute(command.argv, last_status, &should_exit);
-            brsh_free_command(&command);
+            last_status = brsh_execute_command_line(&command_line, last_status,
+                                                    &should_exit);
+            brsh_free_command_line(&command_line);
             free(line);
             if (should_exit) {
                 return last_status;

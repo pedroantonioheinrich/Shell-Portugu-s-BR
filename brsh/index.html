@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>brsh — shell em português</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="index.html">brsh</a>
+    <nav aria-label="Navegação principal">
+      <a href="index.html" aria-current="page">Início</a>
+      <a href="manual.html">Manual</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">Shell em português brasileiro</p>
+      <h1>Comandos em português para o terminal.</h1>
+      <p class="lead">O brsh é um shell próprio para Linux, voltado à execução de comandos em português e à integração com programas externos do sistema.</p>
+      <div class="actions">
+        <a class="button" href="manual.html">Consultar o manual</a>
+        <a class="button button-secondary" href="README.MD">Ler o README</a>
+      </div>
+    </section>
+
+    <section class="terminal-card" aria-label="Exemplo de uso">
+      <div class="terminal-bar"><span></span><span></span><span></span></div>
+      <pre><code>IR-PARA /tmp
+LISTAR-PASTA
+VARIAVEIS PROJETO=brsh
+AJUDA IR-PARA
+SAIR 0</code></pre>
+    </section>
+
+    <section class="feature-grid" aria-label="Recursos">
+      <article>
+        <h2>Built-ins em português</h2>
+        <p>Diretórios, arquivos, permissões, variáveis, histórico e controle do shell com nomes em caixa alta.</p>
+      </article>
+      <article>
+        <h2>Programas externos</h2>
+        <p>Executáveis do PATH podem ser chamados diretamente ou por apelidos portugueses registrados pelo brsh.</p>
+      </article>
+      <article>
+        <h2>Ajuda integrada</h2>
+        <p><code>AJUDA</code> lista comandos e <code>AJUDA &lt;COMANDO&gt;</code> apresenta uso, descrição e exemplos.</p>
+      </article>
+    </section>
+
+    <section class="install">
+      <h2>Compilar e executar</h2>
+      <pre><code>cd brsh
+make
+./bin/brsh
+
+# ou
+make run</code></pre>
+      <p>Use <code>make test</code> para executar os testes de integração e de edição por PTY.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>brsh — projeto em desenvolvimento para Linux.</p>
+  </footer>
+</body>
+</html>

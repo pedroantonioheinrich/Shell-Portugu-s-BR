@@ -27,17 +27,29 @@ Os built-ins incluem:
   `RENOMEAR-ARQUIVO`, `COPIAR-ARQUIVO`, `LER-ARQUIVO`,
   `SOBRESCREVER-ARQUIVO` e `ADICIONAR-NO-ARQUIVO`.
 - Utilitários: `AJUDA`, `MANUAL`, `SOBRE`, `MOSTRAR-DIR`, `PRINTAR-DIR`,
-  `IMPRIMIR`, `LIMPAR`, `VARIAVEIS`, `HISTORICO` e `SAIR`.
+  `IMPRIMIR`, `LIMPAR`, `VARIAVEIS`, `EXPORTAR`, `REMOVER-VARIAVEL`, `LER`,
+  `HISTORICO` e `SAIR`.
 
 `HISTORICO` lista até 500 comandos da sessão atual. `MODIFICAR-PERMISSOES` aceita
 modos octais, e `ALTERAR-PROPRIEDADE` aceita nomes ou IDs de usuário/grupo;
 mudanças de proprietário seguem as permissões do sistema. Argumentos com
 espaços podem ser agrupados entre aspas, por exemplo: `IMPRIMIR "texto com espaços"`.
 
+`IR-PARA` aceita um diretório opcional, usa `HOME` sem argumento e `-` para
+retornar a `OLDPWD`, mantendo `PWD` e `OLDPWD`. `VARIAVEIS NOME=valor` define
+variáveis no ambiente do shell; `EXPORTAR` e `REMOVER-VARIAVEL` oferecem
+operações explícitas de exportação e remoção. `LER [NOME]` lê uma linha da
+entrada padrão.
+
 `IMPRIMIR` aceita opções para suprimir a nova linha, interpretar escapes,
 definir separadores, enviar o texto à saída de erros e formatar valores.
 `IMPRIMA` foi substituído; seu uso exibe uma mensagem com a forma correta.
 Consulte `IMPRIMIR --AJUDA` ou [MANUAL.md](./MANUAL.md) para detalhes.
+
+`AJUDA` lista os built-ins com sintaxe, descrição e exemplos, além dos
+executáveis encontrados no `PATH`. `AJUDA <COMANDO>` mostra a referência
+detalhada de um built-in; o [manual completo](./MANUAL.md) também inclui um
+manual de erros possíveis.
 
 `LISTAR-PASTA [diretório]` mostra arquivos e pastas do primeiro nível, incluindo
 itens ocultos; não lista o conteúdo interno das subpastas. Pastas são indicadas
@@ -49,6 +61,12 @@ scripts, não imprime prompt. Os status de saída dos programas são preservados
 
 Consulte [MANUAL.md](./MANUAL.md) para a gramática suportada, todos os comandos,
 seus argumentos, os códigos de saída e as limitações atuais.
+
+O shell também aceita sequências (`;`), listas condicionais (`&&`, `||`),
+pipelines (`|`) e redirecionamentos (`<`, `>`, `>>`, `2>`, `2>>`, `2>&1`).
+Parâmetros (`$NOME`, `${NOME}`, `$$`, `$?`, posicionais), `~` e curingas `*`,
+`?` e `[...]` são suportados conforme documentado no manual. Execução em segundo
+plano e comentários ainda não fazem parte da gramática.
 
 Para executar os testes de fumaça:
 

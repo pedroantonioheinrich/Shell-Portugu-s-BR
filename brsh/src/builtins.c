@@ -1,10 +1,12 @@
 #include "builtins.h" // brsh_execute_builtin, brsh_builtin_count, brsh_builtin_name
 #include "errors.h" // brsh_report_error
+#include "executor.h" // aliases de comandos externos
 #include "history.h" // brsh_history_display
 #include "print.h" // brsh_print_command
 #include "shell.h" // BRSH_VERSION
 #include "signals.h" // brsh_reset_child_signals
 #include <ctype.h> // isdigit
+#include <dirent.h> // leitura dos diretórios do PATH
 #include <errno.h> // errno, EINTR, EIO
 #include <fcntl.h> // open e flags de arquivos
 #include <grp.h> // getgrnam
@@ -20,6 +22,78 @@
 
 // POSIX disponibiliza o vetor de variáveis herdado pelo processo do shell.
 extern char **environ;
+
+static const char *brsh_builtin_syntax(size_t index);
+
+static const char *const brsh_builtin_descriptions[] = {
+    "Exibe os comandos incorporados, seus usos e exemplos.",
+    "Exibe um resumo da gramática e dos built-ins.",
+    "Exibe nome, autor, versão e propósito do brsh.",
+    "Muda o diretório atual; sem destino usa HOME e - usa OLDPWD.",
+    "Muda para o diretório pai.",
+    "Muda para o diretório informado.",
+    "Cria um diretório.",
+    "Remove um diretório vazio.",
+    "Renomeia um diretório.",
+    "Lista os itens do primeiro nível de um diretório.",
+    "Move ou renomeia um diretório.",
+    "Copia um diretório recursivamente.",
+    "Cria um arquivo vazio sem substituir um existente.",
+    "Remove um arquivo.",
+    "Move ou renomeia um arquivo.",
+    "Renomeia um arquivo.",
+    "Copia um arquivo.",
+    "Escreve o conteúdo de um arquivo na saída padrão.",
+    "Copia um arquivo, substituindo o destino.",
+    "Anexa o conteúdo da origem ao destino.",
+    "Exibe o diretório de trabalho atual.",
+    "Alias de MOSTRAR-DIR.",
+    "Imprime texto com opções de formatação, escapes e separadores.",
+    "Limpa a tela usando sequências ANSI.",
+    "Altera permissões octais de um arquivo ou diretório.",
+    "Altera proprietário e/ou grupo de um caminho.",
+    "Lista o ambiente ou define variáveis no shell.",
+    "Exporta nomes ou atribuições para processos filhos.",
+    "Remove variáveis do ambiente.",
+    "Lê uma linha da entrada padrão.",
+    "Lista os comandos mais recentes guardados nesta sessão.",
+    "Encerra o shell com status opcional."
+};
+
+static const char *const brsh_builtin_examples[] = {
+    "AJUDA; AJUDA IR-PARA",
+    "MANUAL",
+    "SOBRE",
+    "IR-PARA; IR-PARA /tmp; IR-PARA -",
+    "VOLTAR-DIR",
+    "SALTAR-PARA /var/tmp",
+    "CRIAR-PASTA notas",
+    "REMOVER-PASTA notas",
+    "RENOMEAR-PASTA antigo novo",
+    "LISTAR-PASTA; LISTAR-PASTA /tmp",
+    "MOVER-PASTA origem destino",
+    "COPIAR-PASTA origem destino",
+    "CRIAR-ARQUIVO rascunho.txt",
+    "REMOVER-ARQUIVO rascunho.txt",
+    "MOVER-ARQUIVO arquivo.txt pasta/",
+    "RENOMEAR-ARQUIVO velho.txt novo.txt",
+    "COPIAR-ARQUIVO origem.txt destino.txt",
+    "LER-ARQUIVO README.MD",
+    "SOBRESCREVER-ARQUIVO origem.txt destino.txt",
+    "ADICIONAR-NO-ARQUIVO trecho.txt destino.txt",
+    "MOSTRAR-DIR",
+    "PRINTAR-DIR",
+    "IMPRIMIR \"Olá\"; IMPRIMIR --SEPARADOR \"|\" A B",
+    "LIMPAR",
+    "MODIFICAR-PERMISSOES 0644 arquivo.txt",
+    "ALTERAR-PROPRIEDADE usuario:grupo arquivo.txt",
+    "VARIAVEIS; VARIAVEIS NOME=valor",
+    "EXPORTAR NOME=valor; EXPORTAR NOME",
+    "REMOVER-VARIAVEL NOME",
+    "LER; LER RESPOSTA",
+    "HISTORICO",
+    "SAIR; SAIR 0"
+};
 
 // Todas as funções internas recebem o mesmo formato argv usado por execvp.
 typedef int (*brsh_builtin_function)(char **args);
@@ -219,30 +293,196 @@ static int brsh_manual(char **args) {
     return 0;
 }   
 
-// AJUDA descreve o shell e percorre a tabela para exibir todos os built-ins.
-// A saída começa com "Comandos embutidos:" e inclui, por exemplo, "IR-PARA".
+static int brsh_compare_strings(const void *left, const void *right) {
+    const char *const *left_string = left;
+    const char *const *right_string = right;
+    return strcmp(*left_string, *right_string);
+}
+
+// Lista nomes únicos de executáveis encontrados nos diretórios do PATH.
+static void brsh_list_external_commands(void) {
+    const char *path = getenv("PATH");
+    if (path == NULL || path[0] == '\0') {
+        puts("  Nenhum diretório disponível em PATH.");
+        return;
+    }
+
+    char *path_copy = strdup(path);
+    if (path_copy == NULL) {
+        brsh_report_error("NÃO FOI POSSÍVEL LER O PATH", NULL);
+        return;
+    }
+
+    char **names = NULL;
+    size_t count = 0;
+    size_t capacity = 0;
+    char *save = NULL;
+    for (char *directory = strtok_r(path_copy, ":", &save);
+         directory != NULL;
+         directory = strtok_r(NULL, ":", &save)) {
+        if (directory[0] == '\0') {
+            directory = ".";
+        }
+        DIR *stream = opendir(directory);
+        if (stream == NULL) {
+            continue;
+        }
+        for (struct dirent *entry = readdir(stream); entry != NULL;
+             entry = readdir(stream)) {
+            if (entry->d_name[0] == '\0') {
+                continue;
+            }
+            char *candidate = malloc(strlen(directory) + strlen(entry->d_name) + 2);
+            if (candidate == NULL) {
+                closedir(stream);
+                free(path_copy);
+                for (size_t i = 0; i < count; i++) {
+                    free(names[i]);
+                }
+                free(names);
+                brsh_report_error("NÃO FOI POSSÍVEL LISTAR COMANDOS EXTERNOS",
+                                  NULL);
+                return;
+            }
+            sprintf(candidate, "%s/%s", directory, entry->d_name);
+            struct stat candidate_status;
+            if (stat(candidate, &candidate_status) == 0 &&
+                S_ISREG(candidate_status.st_mode) &&
+                access(candidate, X_OK) == 0) {
+                char *name = strdup(entry->d_name);
+                if (name != NULL) {
+                    if (count == capacity) {
+                        size_t new_capacity = capacity == 0 ? 128 : capacity * 2;
+                        char **grown = realloc(names, new_capacity * sizeof(*grown));
+                        if (grown == NULL) {
+                            free(name);
+                            free(candidate);
+                            closedir(stream);
+                            free(path_copy);
+                            for (size_t i = 0; i < count; i++) {
+                                free(names[i]);
+                            }
+                            free(names);
+                            brsh_report_error("NÃO FOI POSSÍVEL LISTAR COMANDOS EXTERNOS",
+                                              NULL);
+                            return;
+                        }
+                        names = grown;
+                        capacity = new_capacity;
+                    }
+                    names[count++] = name;
+                }
+            }
+            free(candidate);
+        }
+        closedir(stream);
+    }
+    free(path_copy);
+
+    if (count > 1) {
+        qsort(names, count, sizeof(*names), brsh_compare_strings);
+    }
+    const char *previous = NULL;
+    for (size_t i = 0; i < count; i++) {
+        if (previous == NULL || strcmp(previous, names[i]) != 0) {
+            printf("  %s\n", names[i]);
+            previous = names[i];
+        }
+    }
+    for (size_t i = 0; i < count; i++) {
+        free(names[i]);
+    }
+    free(names);
+}
+
+// AJUDA mostra todos os built-ins e os executáveis externos visíveis no PATH.
+// AJUDA <COMANDO> mostra o uso detalhado de um built-in registrado.
 static int brsh_help(char **args) {
-    (void)args;
     puts("BRSH: UM INTERPRETADOR SIMPLES DE COMANDOS EM PORTUGUÊS BRASILEIRO!");
     puts("DIGITE O NOME DO PROGRAMA E SEUS ARGUMENTOS; DEPOIS, PRESSIONE "
          "A TECLA DE CONFIRMAÇÃO.");
+
+    if (args[1] != NULL) {
+        for (size_t i = 0; i < brsh_builtin_count(); i++) {
+            if (strcmp(args[1], brsh_builtin_name(i)) == 0) {
+                printf("COMANDO: %s\n", brsh_builtin_name(i));
+                printf("USO: %s\n", brsh_builtin_syntax(i));
+                printf("DESCRIÇÃO: %s\n", brsh_builtin_descriptions[i]);
+                printf("EXEMPLOS: %s\n", brsh_builtin_examples[i]);
+                return 0;
+            }
+        }
+        printf("COMANDO EXTERNO: %s\n", args[1]);
+        puts("USO: <comando> [argumentos] [opções]");
+        puts("DESCRIÇÃO: Programa externo localizado pelo PATH; consulte o "
+             "manual próprio do programa com sua opção de ajuda.");
+        puts("EXEMPLO: <comando> --help (quando suportado pelo programa)");
+        return 0;
+    }
+
+    puts("");
     puts("COMANDOS EMBUTIDOS:");
     for (size_t i = 0; i < brsh_builtin_count(); i++) {
-        printf("  %s\n", brsh_builtin_name(i));
+        printf("  %s\n", brsh_builtin_syntax(i));
+        printf("    %s\n", brsh_builtin_descriptions[i]);
+        printf("    EXEMPLOS: %s\n", brsh_builtin_examples[i]);
     }
-    puts("USE AJUDA PARA CONSULTAR OS COMANDOS EMBUTIDOS E MANUAL PARA VER A SINTAXE.");
+    puts("");
+    puts("COMANDOS EXTERNOS ENCONTRADOS NO PATH:");
+    brsh_list_external_commands();
+    puts("");
+    puts("APELIDOS EM PORTUGUÊS PARA PROGRAMAS EXTERNOS:");
+    for (size_t i = 0; i < brsh_external_alias_count(); i++) {
+        printf("  %s\n", brsh_external_alias_name(i));
+    }
+    puts("Programas externos aceitam os argumentos e opções definidos por cada "
+         "programa.");
+    puts("USE AJUDA <COMANDO> PARA VER A FORMA DE USO DETALHADA DE UM BUILT-IN.");
     return 0;
 }
 // ------------------------------------------
 // MOVIMENTAÇÃO ENTRE PASTAS (DIRETÓRIOS)
 // ------------------------------------------
-// IR-PARA muda o diretório do shell; em um filho, a mudança não afetaria o pai.
-// Sem argumento, mostra uso em stderr. Exemplo: IR-PARA /tmp faz MOSTRAR-DIR exibir /tmp.
+// IR-PARA muda o diretório do shell e mantém PWD/OLDPWD coerentes.
 static int brsh_cd(char **args) {
-    if (chdir(args[1]) != 0) {
-        brsh_report_error("NÃO FOI POSSÍVEL MUDAR PARA O DIRETÓRIO",
-                          args[1]);
+    char old_directory[4096];
+    char new_directory[4096];
+    if (getcwd(old_directory, sizeof(old_directory)) == NULL) {
+        brsh_report_error("NÃO FOI POSSÍVEL OBTER O DIRETÓRIO ATUAL", NULL);
         return 1;
+    }
+
+    const char *destination = args[1];
+    if (destination == NULL) {
+        destination = getenv("HOME");
+        if (destination == NULL || destination[0] == '\0') {
+            brsh_report_error("A VARIÁVEL HOME NÃO ESTÁ DEFINIDA", NULL);
+            return 1;
+        }
+    } else if (strcmp(destination, "-") == 0) {
+        destination = getenv("OLDPWD");
+        if (destination == NULL || destination[0] == '\0') {
+            brsh_report_error("A VARIÁVEL OLDPWD NÃO ESTÁ DEFINIDA", NULL);
+            return 1;
+        }
+    }
+
+    if (chdir(destination) != 0) {
+        brsh_report_error("NÃO FOI POSSÍVEL MUDAR PARA O DIRETÓRIO",
+                          destination);
+        return 1;
+    }
+    if (getcwd(new_directory, sizeof(new_directory)) == NULL) {
+        brsh_report_error("NÃO FOI POSSÍVEL OBTER O NOVO DIRETÓRIO ATUAL", NULL);
+        return 1;
+    }
+    if (setenv("OLDPWD", old_directory, 1) == -1 ||
+        setenv("PWD", new_directory, 1) == -1) {
+        brsh_report_error("NÃO FOI POSSÍVEL ATUALIZAR PWD OU OLDPWD", NULL);
+        return 1;
+    }
+    if (args[1] != NULL && strcmp(args[1], "-") == 0) {
+        puts(new_directory);
     }
     return 0;
 }
@@ -657,13 +897,92 @@ static int brsh_clear(char **args) {
     return 0;
 }
 
-// VARIAVEIS imprime cada entrada do ambiente, normalmente no formato "NOME=valor".
-// O comando apenas lista as variáveis; não altera o ambiente do shell.
+// VARIAVEIS lista o ambiente ou define entradas NOME=valor no shell.
 static int brsh_env(char **args) {
-    (void)args;
-    for (char **entry = environ; entry != NULL && *entry != NULL; entry++) {
-        puts(*entry);
+    if (args[1] == NULL) {
+        for (char **entry = environ; entry != NULL && *entry != NULL; entry++) {
+            puts(*entry);
+        }
+        return 0;
     }
+
+    for (char **argument = &args[1]; *argument != NULL; argument++) {
+        char *equals = strchr(*argument, '=');
+        if (equals == NULL || equals == *argument) {
+            fprintf(stderr, "ERRO: ESPERADO NOME=valor, RECEBIDO '%s'.\n",
+                    *argument);
+            return 2;
+        }
+        *equals = '\0';
+        if (setenv(*argument, equals + 1, 1) == -1) {
+            brsh_report_error("NÃO FOI POSSÍVEL DEFINIR A VARIÁVEL",
+                              *argument);
+            *equals = '=';
+            return 1;
+        }
+        *equals = '=';
+    }
+    return 0;
+}
+
+static int brsh_export(char **args) {
+    for (char **argument = &args[1]; *argument != NULL; argument++) {
+        char *equals = strchr(*argument, '=');
+        if (equals != NULL) {
+            *equals = '\0';
+            if (setenv(*argument, equals + 1, 1) == -1) {
+                brsh_report_error("NÃO FOI POSSÍVEL EXPORTAR A VARIÁVEL",
+                                  *argument);
+                *equals = '=';
+                return 1;
+            }
+            *equals = '=';
+        } else if (getenv(*argument) == NULL) {
+            if (setenv(*argument, "", 1) == -1) {
+                brsh_report_error("NÃO FOI POSSÍVEL EXPORTAR A VARIÁVEL",
+                                  *argument);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int brsh_unset(char **args) {
+    for (char **argument = &args[1]; *argument != NULL; argument++) {
+        if (unsetenv(*argument) == -1) {
+            brsh_report_error("NÃO FOI POSSÍVEL REMOVER A VARIÁVEL",
+                              *argument);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int brsh_read(char **args) {
+    char *line = NULL;
+    size_t capacity = 0;
+    ssize_t length = getline(&line, &capacity, stdin);
+    if (length == -1) {
+        free(line);
+        if (ferror(stdin)) {
+            brsh_report_error("NÃO FOI POSSÍVEL LER A ENTRADA", NULL);
+            return 1;
+        }
+        return 1;
+    }
+    if (length > 0 && line[length - 1] == '\n') {
+        line[--length] = '\0';
+    }
+    if (length > 0 && line[length - 1] == '\r') {
+        line[--length] = '\0';
+    }
+    if (args[1] != NULL && setenv(args[1], line, 1) == -1) {
+        brsh_report_error("NÃO FOI POSSÍVEL GUARDAR O VALOR LIDO", args[1]);
+        free(line);
+        return 1;
+    }
+    free(line);
     return 0;
 }
 
@@ -680,12 +999,12 @@ static int brsh_history(char **args) {
 
 static const brsh_builtin builtins[] = {
     // AJUDA, MANUAL E INFORMAÇÕES
-    BRSH_BUILTIN("AJUDA", brsh_help, 0, 0, "AJUDA"),
+    BRSH_BUILTIN("AJUDA", brsh_help, 0, 1, "AJUDA [COMANDO]"),
     BRSH_BUILTIN("MANUAL", brsh_manual, 0, 0, "MANUAL"),
     BRSH_BUILTIN("SOBRE", brsh_info, 0, 0, "SOBRE"),
     
     // MOVIMENTAÇÃO ENTRE PASTAS (DIRETÓRIOS)
-    BRSH_BUILTIN("IR-PARA", brsh_cd, 1, 1, "IR-PARA <DIRETÓRIO>"),
+    BRSH_BUILTIN("IR-PARA", brsh_cd, 0, 1, "IR-PARA [DIRETÓRIO|-]"),
     BRSH_BUILTIN("VOLTAR-DIR", brsh_cd_back, 0, 0, "VOLTAR-DIR"),
     BRSH_BUILTIN("SALTAR-PARA", brsh_cd_jump_to_dir, 1, 1,
                  "SALTAR-PARA <DIRETÓRIO>"),
@@ -738,7 +1057,13 @@ static const brsh_builtin builtins[] = {
                  "ALTERAR-PROPRIEDADE <USUÁRIO[:GRUPO]> <CAMINHO>"),
 
     //  UTILITÁRIOS
-    BRSH_BUILTIN("VARIAVEIS", brsh_env, 0, 0, "VARIAVEIS"),
+    BRSH_BUILTIN("VARIAVEIS", brsh_env, 0, SIZE_MAX,
+                 "VARIAVEIS [NOME=valor ...]"),
+    BRSH_BUILTIN("EXPORTAR", brsh_export, 1, SIZE_MAX,
+                 "EXPORTAR NOME[=valor] ..."),
+    BRSH_BUILTIN("REMOVER-VARIAVEL", brsh_unset, 1, SIZE_MAX,
+                 "REMOVER-VARIAVEL NOME ..."),
+    BRSH_BUILTIN("LER", brsh_read, 0, 1, "LER [NOME]"),
     BRSH_BUILTIN("HISTORICO", brsh_history, 0, 0, "HISTORICO"),
     BRSH_BUILTIN("SAIR", NULL, 0, 1, "SAIR [CÓDIGO]"),
 };

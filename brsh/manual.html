@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manual do brsh</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="index.html">brsh</a>
+    <nav aria-label="Navegação principal">
+      <a href="index.html">Início</a>
+      <a href="manual.html" aria-current="page">Manual</a>
+    </nav>
+  </header>
+
+  <main class="manual-layout">
+    <aside class="toc">
+      <h2>Neste manual</h2>
+      <ul>
+        <li><a href="#escopo">Escopo</a></li>
+        <li><a href="#gramatica">Gramática</a></li>
+        <li><a href="#status">Códigos de saída</a></li>
+        <li><a href="#edicao">Edição interativa</a></li>
+        <li><a href="#builtins">Built-ins</a></li>
+        <li><a href="#imprimir">IMPRIMIR</a></li>
+        <li><a href="#externos">Comandos externos</a></li>
+        <li><a href="#erros">Manual de erros</a></li>
+        <li><a href="#exemplos">Exemplos</a></li>
+      </ul>
+    </aside>
+
+    <article class="manual-content">
+      <p class="eyebrow">Referência completa</p>
+      <h1 class="page-title">Manual do brsh</h1>
+
+      <section class="manual-section" id="escopo">
+        <h2>Escopo</h2>
+        <p>O <code>brsh</code> é um shell próprio para Linux e ainda está em desenvolvimento. Não declara compatibilidade ou conformidade completa com Bash/POSIX. Comandos externos são procurados no <code>PATH</code> e executados sem um shell intermediário.</p>
+      </section>
+
+      <section class="manual-section" id="gramatica">
+        <h2>Gramática disponível</h2>
+        <ul>
+          <li>Aspas simples e duplas agrupam espaços em um argumento.</li>
+          <li>Aspas vazias criam um argumento vazio.</li>
+          <li>A barra invertida escapa o próximo caractere fora de aspas e dentro de aspas duplas.</li>
+          <li><code>$?</code> expande o status anterior fora de aspas simples, inclusive dentro de aspas duplas.</li>
+          <li><code>$NOME</code>, <code>${NOME}</code>, <code>$$</code> e posicionais como <code>$0</code> e <code>$1</code> expandem parâmetros.</li>
+          <li><code>~</code>, <code>*</code>, <code>?</code> e <code>[...]</code> expandem diretório inicial e nomes de arquivos.</li>
+          <li><code>;</code>, <code>&amp;&amp;</code>, <code>||</code> e <code>|</code> formam sequências, condicionais e pipelines.</li>
+          <li><code>&lt;</code>, <code>&gt;</code>, <code>&gt;&gt;</code>, <code>2&gt;</code>, <code>2&gt;&gt;</code> e <code>2&gt;&amp;1</code> fazem redirecionamentos.</li>
+          <li>Linhas vazias não executam comandos e não alteram o status anterior.</li>
+        </ul>
+        <p>O status de uma pipeline é o do último processo. Ainda não há suporte a execução em segundo plano (<code>&amp;</code>) nem a comentários.</p>
+      </section>
+
+      <section class="manual-section" id="status">
+        <h2>Códigos de saída</h2>
+        <div class="status-grid">
+          <div><strong>0</strong><br>Sucesso.</div>
+          <div><strong>1</strong><br>Falha de operação ou falha interna.</div>
+          <div><strong>2</strong><br>Sintaxe, uso ou argumento inválido.</div>
+          <div><strong>126</strong><br>Comando localizado, mas não executável.</div>
+          <div><strong>127</strong><br>Comando externo não encontrado.</div>
+          <div><strong>128 + sinal</strong><br>Processo encerrado por sinal.</div>
+        </div>
+        <p>O status do último comando fica disponível em <code>$?</code>. <code>SAIR</code> sem argumento usa esse status; <code>SAIR &lt;código&gt;</code> aceita um inteiro decimal de <code>0</code> a <code>255</code>.</p>
+      </section>
+
+      <section class="manual-section" id="edicao">
+        <h2>Edição interativa</h2>
+        <ul>
+          <li><code>←</code>/<code>→</code> movem o cursor; <code>Home</code>/<code>Ctrl+A</code> e <code>End</code>/<code>Ctrl+E</code> vão aos limites.</li>
+          <li><code>Backspace</code> remove o caractere anterior e <code>Delete</code> remove o caractere sob o cursor.</li>
+          <li><code>PgUp</code> percorre o histórico e <code>PgDn</code> move o cursor ao fim da linha atual.</li>
+          <li><code>Ctrl+U</code> apaga a linha e <code>Ctrl+C</code> cancela a linha.</li>
+        </ul>
+      </section>
+
+      <section class="manual-section" id="builtins">
+        <h2>Built-ins</h2>
+        <p><code>AJUDA</code> lista os built-ins e os executáveis encontrados no <code>PATH</code>. <code>AJUDA &lt;COMANDO&gt;</code> mostra detalhes de um built-in.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Comando</th><th>Forma de uso</th><th>Descrição e exemplo</th></tr></thead>
+            <tbody>
+              <tr><td>AJUDA</td><td><code>AJUDA [COMANDO]</code></td><td>Lista o sistema ou descreve um built-in: <code>AJUDA IR-PARA</code>.</td></tr>
+              <tr><td>MANUAL</td><td><code>MANUAL</code></td><td>Mostra o resumo interno.</td></tr>
+              <tr><td>SOBRE</td><td><code>SOBRE</code></td><td>Exibe nome, autor, versão e propósito.</td></tr>
+              <tr><td>IR-PARA</td><td><code>IR-PARA [diretório|-]</code></td><td>Sem destino usa <code>HOME</code>; <code>-</code> usa <code>OLDPWD</code>. Ex.: <code>IR-PARA /tmp</code>.</td></tr>
+              <tr><td>VOLTAR-DIR</td><td><code>VOLTAR-DIR</code></td><td>Sobe um nível: <code>VOLTAR-DIR</code>.</td></tr>
+              <tr><td>SALTAR-PARA</td><td><code>SALTAR-PARA &lt;diretório&gt;</code></td><td>Muda para o caminho informado.</td></tr>
+              <tr><td>CRIAR-PASTA</td><td><code>CRIAR-PASTA &lt;caminho&gt;</code></td><td>Cria um diretório: <code>CRIAR-PASTA notas</code>.</td></tr>
+              <tr><td>REMOVER-PASTA</td><td><code>REMOVER-PASTA &lt;caminho&gt;</code></td><td>Remove uma pasta vazia.</td></tr>
+              <tr><td>RENOMEAR-PASTA</td><td><code>RENOMEAR-PASTA &lt;origem&gt; &lt;destino&gt;</code></td><td>Renomeia uma pasta.</td></tr>
+              <tr><td>LISTAR-PASTA</td><td><code>LISTAR-PASTA [diretório]</code></td><td>Lista o primeiro nível.</td></tr>
+              <tr><td>MOVER-PASTA</td><td><code>MOVER-PASTA &lt;origem&gt; &lt;destino&gt;</code></td><td>Move ou renomeia uma pasta.</td></tr>
+              <tr><td>COPIAR-PASTA</td><td><code>COPIAR-PASTA &lt;origem&gt; &lt;destino&gt;</code></td><td>Copia recursivamente.</td></tr>
+              <tr><td>CRIAR-ARQUIVO</td><td><code>CRIAR-ARQUIVO &lt;caminho&gt;</code></td><td>Cria vazio sem substituir.</td></tr>
+              <tr><td>REMOVER-ARQUIVO</td><td><code>REMOVER-ARQUIVO &lt;caminho&gt;</code></td><td>Remove um arquivo.</td></tr>
+              <tr><td>MOVER-ARQUIVO</td><td><code>MOVER-ARQUIVO &lt;origem&gt; &lt;destino&gt;</code></td><td>Move ou renomeia um arquivo.</td></tr>
+              <tr><td>RENOMEAR-ARQUIVO</td><td><code>RENOMEAR-ARQUIVO &lt;origem&gt; &lt;destino&gt;</code></td><td>Renomeia um arquivo.</td></tr>
+              <tr><td>COPIAR-ARQUIVO</td><td><code>COPIAR-ARQUIVO &lt;origem&gt; &lt;destino&gt;</code></td><td>Copia um arquivo.</td></tr>
+              <tr><td>LER-ARQUIVO</td><td><code>LER-ARQUIVO &lt;caminho&gt;</code></td><td>Escreve o conteúdo na saída padrão.</td></tr>
+              <tr><td>SOBRESCREVER-ARQUIVO</td><td><code>SOBRESCREVER-ARQUIVO &lt;origem&gt; &lt;destino&gt;</code></td><td>Copia e substitui o destino.</td></tr>
+              <tr><td>ADICIONAR-NO-ARQUIVO</td><td><code>ADICIONAR-NO-ARQUIVO &lt;origem&gt; &lt;destino&gt;</code></td><td>Anexa a origem ao destino.</td></tr>
+              <tr><td>MOSTRAR-DIR / PRINTAR-DIR</td><td><code>MOSTRAR-DIR</code></td><td>Exibe o diretório atual; <code>PRINTAR-DIR</code> é alias.</td></tr>
+              <tr><td>IMPRIMIR</td><td><code>IMPRIMIR [opções] [texto ...]</code></td><td>Imprime texto com escapes, separadores e formatação.</td></tr>
+              <tr><td>LIMPAR</td><td><code>LIMPAR</code></td><td>Limpa o terminal.</td></tr>
+              <tr><td>MODIFICAR-PERMISSOES</td><td><code>MODIFICAR-PERMISSOES &lt;modo&gt; &lt;caminho&gt;</code></td><td>Aplica modo octal, ex.: <code>0644</code>.</td></tr>
+              <tr><td>ALTERAR-PROPRIEDADE</td><td><code>ALTERAR-PROPRIEDADE &lt;usuário[:grupo]&gt; &lt;caminho&gt;</code></td><td>Altera proprietário/grupo por nome ou ID.</td></tr>
+              <tr><td>VARIAVEIS</td><td><code>VARIAVEIS [NOME=valor ...]</code></td><td>Lista o ambiente ou define variáveis.</td></tr>
+              <tr><td>EXPORTAR</td><td><code>EXPORTAR NOME[=valor] ...</code></td><td>Exporta valores para processos filhos.</td></tr>
+              <tr><td>REMOVER-VARIAVEL</td><td><code>REMOVER-VARIAVEL NOME ...</code></td><td>Remove variáveis do ambiente.</td></tr>
+              <tr><td>LER</td><td><code>LER [NOME]</code></td><td>Lê uma linha da entrada padrão.</td></tr>
+              <tr><td>HISTORICO</td><td><code>HISTORICO</code></td><td>Lista até 500 entradas da sessão.</td></tr>
+              <tr><td>SAIR</td><td><code>SAIR [código]</code></td><td>Encerra o shell.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="manual-section" id="imprimir">
+        <h2>IMPRIMIR</h2>
+        <ul>
+          <li><code>-N</code>/<code>--SEM-NOVA-LINHA</code>: não acrescenta nova linha.</li>
+          <li><code>-E</code>/<code>--SEQUENCIAS</code>: interpreta escapes.</li>
+          <li><code>--SEPARADOR TEXTO</code>: define o texto entre argumentos.</li>
+          <li><code>--ERRO</code>: envia a saída para stderr.</li>
+          <li><code>--FORMATO MODELO</code>: formata valores com marcadores como <code>%S</code>, <code>%D</code> e <code>%F</code>.</li>
+          <li><code>--AJUDA</code>: mostra a ajuda do comando.</li>
+        </ul>
+        <pre><code>IMPRIMIR -N "CARREGANDO..."
+IMPRIMIR --SEPARADOR ", " MAÇÃ PERA UVA
+IMPRIMIR --FORMATO "NOME: %S; IDADE: %D" ANA 27
+IMPRIMIR --ERRO "AVISO"</code></pre>
+      </section>
+
+      <section class="manual-section" id="externos">
+        <h2>Comandos externos e apelidos portugueses</h2>
+        <p>Qualquer executável encontrado no <code>PATH</code> pode ser chamado pelo nome original ou pelos apelidos portugueses registrados pelo brsh. Os apelidos continuam sendo processos externos.</p>
+        <p>Exemplos: <code>LISTAR-DIRETORIO -A /tmp</code>, <code>FILTRAR --IGNORE-CASE root /etc/passwd</code>, <code>ARQUIVAR -CZVF backup.tar.gz pasta</code> e <code>IMPRIMIR-TEXTO ola</code>.</p>
+        <p>Opções iniciadas por <code>-</code> podem ser informadas em caixa alta; o brsh converte as letras da opção para caixa baixa antes da execução. A disponibilidade e as opções dependem do programa instalado.</p>
+      </section>
+
+      <section class="manual-section" id="erros">
+        <h2>Manual de erros</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Situação</th><th>Resultado</th><th>Como proceder</th></tr></thead>
+            <tbody>
+              <tr><td>Aspas abertas ou barra no fim da linha</td><td>Status 2</td><td>Feche as aspas ou complete o escape.</td></tr>
+              <tr><td>Argumentos inválidos</td><td>Status 2</td><td>Use <code>AJUDA &lt;COMANDO&gt;</code>.</td></tr>
+              <tr><td>Comando não encontrado</td><td>Status 127</td><td>Confira o nome e o <code>PATH</code>.</td></tr>
+              <tr><td>Comando sem permissão de execução</td><td>Status 126</td><td>Ajuste permissões ou use outro programa.</td></tr>
+              <tr><td>Falha ao criar/esperar processo</td><td>Status 1</td><td>Verifique recursos e limites do sistema.</td></tr>
+              <tr><td>Caminho inexistente ou sem permissão</td><td>Status 1</td><td>Confirme o caminho e as permissões.</td></tr>
+              <tr><td>Variável em formato inválido</td><td>Status 2</td><td>Use <code>NOME=valor</code>, com nome não vazio.</td></tr>
+              <tr><td><code>IR-PARA</code> sem <code>HOME</code></td><td>Status 1</td><td>Defina <code>HOME</code> ou informe o diretório.</td></tr>
+              <tr><td><code>IR-PARA -</code> sem <code>OLDPWD</code></td><td>Status 1</td><td>Execute uma mudança de diretório válida antes.</td></tr>
+              <tr><td>Modo octal inválido</td><td>Status 2</td><td>Use até cinco dígitos octais e máximo <code>07777</code>.</td></tr>
+              <tr><td>Código inválido para <code>SAIR</code></td><td>Status 2</td><td>Use um inteiro decimal de 0 a 255.</td></tr>
+              <tr><td>EOF ou falha em <code>LER</code></td><td>Status 1</td><td>Forneça uma linha ou entrada válida.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Erros do próprio brsh são escritos em português e em maiúsculas. A saída de programas externos depende do programa chamado. Use <code>$?</code> para consultar o último status.</p>
+      </section>
+
+      <section class="manual-section" id="exemplos">
+        <h2>Exemplos</h2>
+        <pre><code>AJUDA
+AJUDA IR-PARA
+IMPRIMIR "Olá, mundo"
+IMPRIMIR '$?'
+IMPRIMIR "$?"
+VARIAVEIS PROJETO=brsh
+EXPORTAR PROJETO
+IR-PARA /tmp
+MOSTRAR-DIR
+SAIR 0</code></pre>
+      </section>
+    </article>
+  </main>
+
+  <footer>
+    <p><a href="index.html">Voltar à página inicial</a></p>
+  </footer>
+</body>
+</html>
